@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>المبيعات</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="المبيعات">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{--bg:#f4f6f7;--card:#fff;--ink:#12211f;--muted:#6b7c7a;--accent:#0f766e;--accent2:#0b5d56;--line:#e3e8e8;--warn:#b45309;--good:#15803d}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif}
+  body{padding-bottom:84px}
+  .wrap{max-width:760px;margin:0 auto;padding:14px 14px 24px}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .brand{font-weight:800;font-size:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+  .hero{background:linear-gradient(135deg,#0f766e,#0b5d56);color:#fff;border:0}
+  .hero .lbl{font-size:13px;opacity:.85}
+  .hero .big{font-size:34px;font-weight:800;margin:4px 0 2px}
+  .hero .sub{font-size:13px;opacity:.9}
+  .bar{height:10px;border-radius:999px;background:rgba(255,255,255,.25);overflow:hidden;margin:12px 0 6px}
+  .bar>i{display:block;height:100%;background:#fbbf24;border-radius:999px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+  .stat .lbl{font-size:12px;color:var(--muted);margin-bottom:6px}
+  .stat .val{font-size:20px;font-weight:800}
+  .stat .val small{font-size:12px;font-weight:600;color:var(--muted)}
+  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 6px}
+  input{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:16px;background:#fff;color:var(--ink);font-family:inherit}
+  .btn{width:100%;margin-top:16px;padding:14px;border:0;border-radius:14px;background:var(--accent);color:#fff;font-size:16px;font-weight:800;cursor:pointer}
+  .btn[disabled]{opacity:.6}
+  .item{padding:12px 0;border-bottom:1px solid var(--line)}
+  .item:last-child{border-bottom:0}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .who{font-weight:700}
+  .num{font-variant-numeric:tabular-nums;font-weight:700}
+  .small{font-size:12px;color:var(--muted)}
+  .pill{font-size:12px;background:#e7f3f1;color:var(--accent2);border-radius:999px;padding:3px 9px;font-weight:700}
+  .pill.warn{background:#fef3c7;color:#92400e}
+  .pill.ok{background:#e0f2fe;color:#075985}
+  .empty{text-align:center;color:var(--muted);font-size:14px;padding:18px 0}
+  .err{background:#fee2e2;color:#991b1b;border-radius:12px;padding:12px;font-size:14px;margin-bottom:12px}
+  nav{position:fixed;inset-inline:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  nav button{border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;font-family:inherit;flex:1}
+  nav button.on{color:var(--accent)}
+  nav .ico{font-size:19px;line-height:1}
+  .login{max-width:380px;margin:10vh auto;padding:0 16px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="empty">بيحمّل…</div></div>
+<nav id="nav" style="display:none"></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+var sb = null, ME = null, S = {tab:'home', month:null, sales:[], res:[], att:[], profile:null, err:null};
+var MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+function fmt(n){ return (Number(n)||0).toLocaleString('en-US',{maximumFractionDigits:0}); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function d2(x){ var p=String(x||'').split('-'); return p.length===3 ? p[2]+'/'+p[1]+'/'+p[0] : String(x||''); }
+function monthLabel(m){ var p=String(m).split('-'); return MONTHS[Number(p[1])-1]+' '+p[0]; }
+function thisMonth(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2); }
+
+function render(){
+  var el = document.getElementById('app'), nav = document.getElementById('nav');
+  if (S.err) { el.innerHTML = '<div class="err">'+esc(S.err)+'</div>'; }
+  if (!ME) { nav.style.display='none'; el.innerHTML = loginView(); bind(); return; }
+  nav.style.display='flex';
+  nav.innerHTML = [['home','الرئيسية','⌂'],['res','حجوزات','🔖'],['sales','مبيعات','＋'],['att','حضور','⏱']].map(function(t){
+    return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'"><span class="ico">'+t[2]+'</span>'+t[1]+'</button>';
+  }).join('');
+  var body = S.tab==='home'?homeView():S.tab==='res'?resView():S.tab==='sales'?salesView():attView();
+  el.innerHTML = '<div class="top"><div class="brand">'+(S.profile?esc(S.profile.full_name):'')+'</div><div class="small">'+monthLabel(S.month)+'</div></div>' + body;
+  bind();
+}
+
+function loginView(){
+  return '<div class="login"><div class="card"><h3 style="margin:0 0 8px">تسجيل الدخول</h3>' +
+    '<div class="small" style="margin-bottom:8px">ادخل بالإيميل وكلمة السر اللي الأدمن عملك.</div>' +
+    '<form id="f-login"><label>الإيميل</label><input name="email" type="email" inputmode="email" autocomplete="username" required>' +
+    '<label>كلمة السر</label><input name="password" type="password" autocomplete="current-password" required>' +
+    '<button class="btn" type="submit">دخول</button></form>' +
+    (S.err?'<div class="err" style="margin-top:12px">'+esc(S.err)+'</div>':'') + '</div></div>';
+}
+
+function mySales(){ return S.sales; }
+function totals(){
+  var sum=0, comm=0;
+  S.sales.forEach(function(s){ sum += Number(s.price)||0; comm += Number(s.commission_amount)||0; });
+  return {sum:sum, comm:comm, count:S.sales.length};
+}
+function homeView(){
+  var t = totals();
+  var target = S.profile && S.profile.target_amount ? Number(S.profile.target_amount) : 0;
+  var ach = target>0 ? t.sum/target : 0;
+  var activeRes = S.res.filter(function(r){ return r.status==='محجوز'; }).length;
+  return '<div class="card hero"><div class="lbl">مبيعاتي — '+monthLabel(S.month)+'</div>' +
+    '<div class="big">'+fmt(t.sum)+' <small style="font-size:14px;font-weight:600">ج.م</small></div>' +
+    (target>0 ? '<div class="bar"><i style="width:'+Math.min(ach*100,100).toFixed(1)+'%"></i></div>' +
+      '<div class="row"><div class="sub">'+(ach*100).toFixed(2)+'% من المستهدف</div><div class="sub">فاضل '+fmt(Math.max(target-t.sum,0))+'</div></div>'
+      : '<div class="sub">مفيش مستهدف متسجل الشهر ده</div>') + '</div>' +
+    '<div class="grid2">' +
+      '<div class="stat"><div class="lbl">عدد البيوع</div><div class="val">'+t.count+'</div></div>' +
+      '<div class="stat"><div class="lbl">عمولتي</div><div class="val">'+fmt(t.comm)+' <small>ج.م</small></div></div>' +
+    '</div>' +
+    '<div class="card" style="margin-top:12px"><div class="row"><div class="who">حجوزات شغالة</div><div class="num">'+activeRes+'</div></div></div>';
+}
+function resView(){
+  var rows = S.res.map(function(r){
+    var st = r.status==='محجوز'?'<span class="pill">محجوز</span>':(r.status==='تم البيع'?'<span class="pill ok">تم البيع</span>':'<span class="pill warn">ملغي</span>');
+    return '<div class="item"><div class="row"><div class="who">'+esc(r.client)+' '+st+'</div><div class="num">'+(Number(r.price)>0?fmt(r.price):'—')+'</div></div>' +
+      '<div class="row small"><span>'+d2(r.res_date)+'</span><span>'+esc(r.project||'')+' · '+esc(r.unit_type||'')+(Number(r.area)>0?' · '+fmt(r.area)+' م²':'')+'</span></div>' +
+      (Number(r.deposit)>0?'<div class="small">مقدم '+fmt(r.deposit)+'</div>':'') +
+      (r.note?'<div class="small">'+esc(r.note)+'</div>':'') + '</div>';
+  }).join('');
+  return '<div class="card"><h3 style="margin:0 0 10px">حجوزاتي</h3>'+(rows||'<div class="empty">مفيش حجوزات</div>')+'</div>';
+}
+function salesView(){
+  var rows = S.sales.map(function(s){
+    return '<div class="item"><div class="row"><div class="who">'+esc(s.client)+'</div><div class="num">'+fmt(s.price)+'</div></div>' +
+      '<div class="row small"><span>'+d2(s.sale_date)+'</span><span>'+esc(s.unit||'')+'</span></div>' +
+      (Number(s.commission_amount)>0?'<div class="small">عمولة '+fmt(s.commission_amount)+'</div>':'') + '</div>';
+  }).join('');
+  return '<div class="card"><h3 style="margin:0 0 10px">مبيعاتي</h3>'+(rows||'<div class="empty">مفيش مبيعات الشهر ده</div>')+'</div>';
+}
+function attView(){
+  var rows = S.att.map(function(a){
+    return '<div class="item"><div class="row"><div class="who">'+d2(a.day)+'</div><div class="small">'+esc(a.status)+'</div></div>' +
+      '<div class="row small"><span>'+(a.time_in||'—')+'</span><span>'+(a.time_out||'—')+'</span></div></div>';
+  }).join('');
+  return '<div class="card"><h3 style="margin:0 0 10px">حضوري — '+monthLabel(S.month)+'</h3>'+(rows||'<div class="empty">مفيش سجلات الشهر ده</div>')+'</div>';
+}
+
+function bind(){
+  var f = document.getElementById('f-login');
+  if (f) f.addEventListener('submit', async function(ev){
+    ev.preventDefault();
+    var d = {}; Array.prototype.forEach.call(f.elements, function(el){ if (el.name) d[el.name]=el.value; });
+    var btn = f.querySelector('button'); btn.disabled=true; btn.textContent='بيدخل…'; S.err=null;
+    var r = await sb.auth.signInWithPassword({email:d.email, password:d.password});
+    if (r.error) { S.err = 'الإيميل أو كلمة السر مش صح'; btn.disabled=false; btn.textContent='دخول'; render(); return; }
+    await boot();
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('nav button'), function(b){
+    b.addEventListener('click', function(){ S.tab = b.getAttribute('data-tab'); render(); });
+  });
+}
+
+async function boot(){
+  S.err = null;
+  var u = await sb.auth.getUser();
+  if (!u.data || !u.data.user) { ME = null; render(); return; }
+  ME = u.data.user;
+  var p = await sb.from('profiles').select('*').eq('id', ME.id).single();
+  if (p.error || !p.data) { S.err='حسابك مش متسجل في البرنامج — كلم الأدمن'; ME=null; render(); return; }
+  if (!p.data.active) { S.err='حسابك مقفول — كلم الأدمن'; await sb.auth.signOut(); ME=null; render(); return; }
+  S.profile = p.data;
+  S.month = thisMonth();
+  var start = S.month+'-01', end = S.month+'-31';
+  var sales = await sb.from('sales').select('*').eq('consultant_id', ME.id).gte('sale_date', start).lte('sale_date', end).order('sale_date',{ascending:false});
+  var res = await sb.from('reservations').select('*').eq('consultant_id', ME.id).order('res_date',{ascending:false});
+  var att = await sb.from('attendance').select('*').eq('consultant_id', ME.id).gte('day', start).lte('day', end).order('day',{ascending:false});
+  S.sales = sales.data || []; S.res = res.data || []; S.att = att.data || [];
+  if (S.profile.role !== 'admin') {
+    var tg = await sb.from('targets').select('amount').eq('consultant_id', ME.id).eq('month', start).maybeSingle();
+    S.profile.target_amount = tg.data ? tg.data.amount : null;
+  }
+  render();
+}
+
+(async function(){
+  if (!window.supabase || !APP_CONFIG.SUPABASE_URL) { S.err='مفيش إعدادات'; render(); return; }
+  sb = window.supabase.createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_KEY);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
+  await boot();
+})();
+</script>
+</body>
+</html>
