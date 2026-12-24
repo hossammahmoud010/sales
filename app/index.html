@@ -49,6 +49,10 @@
   nav button{border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;font-family:inherit;flex:1}
   nav button.on{color:var(--accent)}
   nav .ico{font-size:19px;line-height:1}
+  select{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:16px;background:#fff;color:var(--ink);font-family:inherit}
+  .mini{border:1px solid var(--line);background:#fff;color:var(--accent2);font-weight:700;font-size:13px;border-radius:10px;padding:8px 12px;font-family:inherit}
+  .mini.warn{color:#92400e;border-color:#fcd34d;background:#fef3c7}
+  .mini.ok{color:#075985;border-color:#bae6fd;background:#e0f2fe}
   .login{max-width:380px;margin:10vh auto;padding:0 16px}
 </style>
 </head>
@@ -73,10 +77,11 @@ function render(){
   nav.style.display='flex';
   var tabs = [['home','الرئيسية','⌂'],['new','بيعة','＋'],['res','حجوزات','🔖'],['sales','مبيعات','▤'],['att','حضور','⏱']];
   if (S.isMgr) tabs.push(['team','الفريق','👥']);
+  if (S.profile && S.profile.role==='admin') tabs.push(['accounts','حسابات','🔑'],['audit','سجل','🧾']);
   nav.innerHTML = tabs.map(function(t){
     return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'"><span class="ico">'+t[2]+'</span>'+t[1]+'</button>';
   }).join('');
-  var body = S.tab==='home'?homeView():S.tab==='new'?saleFormView():S.tab==='res'?resView():S.tab==='sales'?salesView():S.tab==='team'?teamView():attView();
+  var body = S.tab==='home'?homeView():S.tab==='new'?saleFormView():S.tab==='res'?resView():S.tab==='sales'?salesView():S.tab==='team'?teamView():S.tab==='accounts'?accountsView():S.tab==='audit'?auditView():attView();
   el.innerHTML = flashHtml + '<div class="top"><div class="brand">'+(S.profile?esc(S.profile.full_name):'')+'</div><div class="small">'+monthLabel(S.month)+'</div></div>' + body;
   S.flash = null;
   bind();
@@ -295,8 +300,20 @@ function bind(){
     var cr = document.getElementById('btn-cancel-res');
     if (cr) cr.addEventListener('click', function(){ S.resForm = false; S.dup = null; S.resDraft = null; render(); });
   }
+  var an = document.getElementById('btn-new-acc');
+  if (an) an.addEventListener('click', function(){ S.accForm = !S.accForm; render(); });
+  var af = document.getElementById('f-new-acc');
+  if (af) af.addEventListener('submit', function(ev){ ev.preventDefault(); createAccount(af); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-acc-toggle]'), function(b){
+    b.addEventListener('click', function(){ b.disabled=true; toggleAccount(b.getAttribute('data-acc-toggle'), b.getAttribute('data-active')==='1'); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-acc-pw]'), function(b){
+    b.addEventListener('click', function(){ resetPw(b.getAttribute('data-acc-pw'), b.getAttribute('data-name')); });
+  });
   Array.prototype.forEach.call(document.querySelectorAll('nav button'), function(b){
-    b.addEventListener('click', function(){ S.tab = b.getAttribute('data-tab'); render(); });
+    b.addEventListener('click', function(){ S.tab = b.getAttribute('data-tab'); render();
+      if (S.tab==='accounts' && !S.accounts) loadAccounts().then(render);
+      if (S.tab==='audit' && !S.audit) loadAudit().then(render); });
   });
 }
 
@@ -354,6 +371,102 @@ function teamView(){
       '<div class="row small"><span>' + b.n + ' بيعة</span><span>عمولة ' + fmt(b.comm) + '</span><span>' + b.res + ' حجز (' + b.resOpen + ' مفتوح)</span><span>' + b.days + ' يوم حضور</span></div></div>';
   }).join('');
   return head + '<div class="card"><h3 style="margin:0 0 10px">الفريق</h3>' + (rows || '<div class="empty">مفيش بيانات</div>') + '</div>';
+}
+
+var ROLE_AR = {consultant:'مندوب', leader:'ليدير', admin:'أدمن'};
+var ACTIONS_AR = {create:'أضاف', update:'عدّل', delete:'حذف', insert:'أضاف'};
+var ENTITY_AR = {sales:'بيعة', reservations:'حجز', attendance:'حضور', visits:'زيارة', profiles:'حساب'};
+
+async function loadAccounts(){
+  var p = await sb.from('profiles').select('id,full_name,role,active,team_id,email').order('full_name');
+  var t = await sb.from('teams').select('*');
+  S.accounts = {profiles: p.data||[], teams: t.data||[]};
+}
+
+function teamName(id){
+  var t = (S.accounts && S.accounts.teams) || [];
+  for (var i=0;i<t.length;i++){ if (t[i].id===id) return t[i].name || t[i].title || t[i].label || 'فريق'; }
+  return 'بدون فريق';
+}
+
+function accountsView(){
+  if (!S.accounts) return '<div class="card"><div class="empty">بيحمّل…</div></div>';
+  var list = S.accounts.profiles;
+  var act = list.filter(function(p){ return p.active; }).length;
+  var head = '<div class="card hero"><div class="lbl">الحسابات</div><div class="big">'+act+'</div>' +
+    '<div class="sub">'+list.length+' حساب · '+(list.length-act)+' مقفول</div></div>';
+  var btn = '<button class="btn" id="btn-new-acc" style="margin-bottom:12px">'+(S.accForm?'إلغاء':'＋ حساب جديد')+'</button>';
+  var form = '';
+  if (S.accForm) {
+    var opts = '<option value="">بدون فريق</option>' + S.accounts.teams.map(function(t){
+      return '<option value="'+t.id+'">'+esc(t.name||t.title||t.label||'فريق')+'</option>';
+    }).join('');
+    form = '<form id="f-new-acc" class="card"><h3 style="margin:0 0 6px">حساب جديد</h3>' +
+      '<label>الاسم</label><input name="full_name" required>' +
+      '<label>الإيميل</label><input name="email" type="email" inputmode="email" autocomplete="off" required>' +
+      '<label>كلمة السر</label><input name="password" type="text" minlength="6" autocomplete="off" required>' +
+      '<label>الدور</label><select name="role"><option value="consultant">مندوب</option><option value="leader">ليدير</option><option value="admin">أدمن</option></select>' +
+      '<label>الفريق</label><select name="team_id">'+opts+'</select>' +
+      '<button class="btn" type="submit">إنشاء الحساب</button></form>';
+  }
+  var rows = list.map(function(p){
+    var mine = (S.profile && p.id===S.profile.id);
+    return '<div class="item"><div class="row"><div class="who">'+esc(p.full_name)+(p.active?'':' <span class="pill warn">مقفول</span>')+'</div>' +
+      '<div class="pill">'+(ROLE_AR[p.role]||p.role)+'</div></div>' +
+      '<div class="small" style="margin:4px 0 8px">'+esc(p.email||'—')+' · '+esc(teamName(p.team_id))+'</div>' +
+      '<div class="row"><button class="mini" data-acc-pw="'+p.id+'" data-name="'+esc(p.full_name)+'">كلمة سر جديدة</button>' +
+      (mine ? '<span class="small">حسابك</span>' :
+        '<button class="mini '+(p.active?'warn':'ok')+'" data-acc-toggle="'+p.id+'" data-active="'+(p.active?'1':'0')+'">'+(p.active?'إيقاف الحساب':'تفعيل الحساب')+'</button>') +
+      '</div></div>';
+  }).join('');
+  return head + btn + form + '<div class="card"><h3 style="margin:0 0 10px">كل الحسابات</h3>' + (rows || '<div class="empty">مفيش حسابات</div>') + '</div>';
+}
+
+async function createAccount(f){
+  var d = {p_full_name:(f.full_name.value||'').trim(), p_email:(f.email.value||'').trim(), p_password:f.password.value, p_role:f.role.value, p_team:(f.team_id.value||null)};
+  if (!d.p_full_name || !d.p_email || !d.p_password) { S.err='كمّل البيانات'; render(); return; }
+  f.querySelector('button[type=submit]').disabled = true;
+  var r = await sb.rpc('admin_create_account', d);
+  if (r.error) { S.err = r.error.message; render(); return; }
+  S.err = null; S.flash = 'تم إنشاء حساب ' + d.p_full_name; S.accForm = false;
+  await loadAccounts(); render();
+}
+
+async function toggleAccount(id, active){
+  var r = await sb.rpc('admin_set_active', {p_profile_id:id, p_active: !active});
+  if (r.error) { S.err = r.error.message; render(); return; }
+  S.err = null; S.flash = active ? 'تم إيقاف الحساب' : 'تم تفعيل الحساب';
+  await loadAccounts(); render();
+}
+
+async function resetPw(id, name){
+  var np = window.prompt('كلمة سر جديدة لـ ' + name + ' (6 حروف على الأقل)');
+  if (!np) return;
+  var r = await sb.rpc('admin_reset_password', {p_profile_id:id, p_password:np});
+  if (r.error) { S.err = r.error.message; render(); return; }
+  S.err = null; S.flash = 'تم تغيير كلمة السر'; render();
+}
+
+async function loadAudit(){
+  var a = await sb.from('audit_log').select('*').order('at',{ascending:false}).limit(150);
+  var p = await sb.from('profiles').select('id,full_name');
+  var names = {};
+  (p.data||[]).forEach(function(x){ names[x.id] = x.full_name; });
+  S.audit = {rows: a.data||[], names: names};
+}
+
+function auditView(){
+  if (!S.audit) return '<div class="card"><div class="empty">بيحمّل…</div></div>';
+  var rows = S.audit.rows.map(function(r){
+    var who = S.audit.names[r.actor_id] || 'النظام';
+    var dt = r.at ? new Date(r.at) : null;
+    var when = dt ? (('0'+dt.getDate()).slice(-2)+'/'+('0'+(dt.getMonth()+1)).slice(-2)+' '+('0'+dt.getHours()).slice(-2)+':'+('0'+dt.getMinutes()).slice(-2)) : '';
+    var what = (ENTITY_AR[r.entity] || r.entity || '');
+    return '<div class="item"><div class="row"><div class="who">'+esc(who)+' <span class="small">'+(ACTIONS_AR[r.action]||r.action||'')+'</span></div><div class="small">'+when+'</div></div>' +
+      '<div class="small">'+esc(what)+(r.detail ? ' · '+esc(String(r.detail).slice(0,80)) : '')+'</div></div>';
+  }).join('');
+  return '<div class="card hero"><div class="lbl">سجل التغييرات</div><div class="big">'+S.audit.rows.length+'</div><div class="sub">آخر التغييرات على البيانات</div></div>' +
+    '<div class="card"><h3 style="margin:0 0 10px">السجل</h3>' + (rows || '<div class="empty">مفيش حركة لسه</div>') + '</div>';
 }
 
 (async function(){
