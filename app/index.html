@@ -146,14 +146,60 @@ async function saveSale(form){
 }
 
 function resView(){
+  if (S.resForm) return resFormView();
   var rows = S.res.map(function(r){
     var st = r.status==='محجوز'?'<span class="pill">محجوز</span>':(r.status==='تم البيع'?'<span class="pill ok">تم البيع</span>':'<span class="pill warn">ملغي</span>');
     return '<div class="item"><div class="row"><div class="who">'+esc(r.client)+' '+st+'</div><div class="num">'+(Number(r.price)>0?fmt(r.price):'—')+'</div></div>' +
       '<div class="row small"><span>'+d2(r.res_date)+'</span><span>'+esc(r.project||'')+' · '+esc(r.unit_type||'')+(Number(r.area)>0?' · '+fmt(r.area)+' م²':'')+'</span></div>' +
+      (r.phone?'<div class="small">'+esc(r.phone)+'</div>':'') +
       (Number(r.deposit)>0?'<div class="small">مقدم '+fmt(r.deposit)+'</div>':'') +
       (r.note?'<div class="small">'+esc(r.note)+'</div>':'') + '</div>';
   }).join('');
-  return '<div class="card"><h3 style="margin:0 0 10px">حجوزاتي</h3>'+(rows||'<div class="empty">مفيش حجوزات</div>')+'</div>';
+  return '<div class="card"><button class="btn" id="btn-new-res" style="margin:0 0 12px">＋ حجز جديد</button>' +
+    '<h3 style="margin:0 0 10px">حجوزاتي</h3>'+(rows||'<div class="empty">مفيش حجوزات</div>')+'</div>';
+}
+
+function resFormView(){
+  var today = new Date();
+  var iso = today.getFullYear() + '-' + ('0' + (today.getMonth()+1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
+  var warn = S.dup ? '<div class="card" style="background:#fef3c7;border-color:#fde68a;color:#92400e;font-weight:700;font-size:14px">' +
+    'العميل ده عنده حجز مفتوح (' + esc(S.dup.client) + (S.dup.what?' — '+esc(S.dup.what):'') + '). اضغط «احفظ برضه» لو ده حجز مختلف.</div>' : '';
+  return warn + '<form id="f-new-res" class="card"><h3 style="margin:0 0 6px">حجز جديد</h3>' +
+    '<label>التاريخ</label><input type="date" name="res_date" value="' + iso + '" required>' +
+    '<label>العميل</label><input name="client" placeholder="اسم العميل" required>' +
+    '<label>الموبايل</label><input name="phone" inputmode="tel" placeholder="01xxxxxxxxx">' +
+    '<label>المشروع</label><input name="project" placeholder="مثال: المكاني">' +
+    '<label>نوع الوحدة</label><input name="unit_type" placeholder="سكني / تجاري">' +
+    '<label>المساحة (م²)</label><input name="area" inputmode="decimal" placeholder="مثال: 120">' +
+    '<label>السعر (ج.م)</label><input name="price" inputmode="decimal" placeholder="مثال: 3,700,000">' +
+    '<label>المقدم (ج.م)</label><input name="deposit" inputmode="decimal" placeholder="اختياري">' +
+    '<label>ملاحظة</label><input name="note" placeholder="اختياري">' +
+    '<button class="btn" type="submit">' + (S.dup?'احفظ برضه':'حفظ الحجز') + '</button>' +
+    '<button type="button" class="btn" id="btn-cancel-res" style="background:#e5e7eb;color:#12211f;margin-top:8px">رجوع</button></form>';
+}
+
+async function saveRes(form){
+  var f = {}; Array.prototype.forEach.call(form.elements, function(el){ if (el.name) f[el.name] = el.value; });
+  var price = Number(String(f.price||'').replace(/[^0-9.]/g,''));
+  var dep = Number(String(f.deposit||'').replace(/[^0-9.]/g,''));
+  var area = Number(String(f.area||'').replace(/[^0-9.]/g,''));
+  if (!f.client || !price) { S.flash = 'اكتب العميل والسعر'; render(); return; }
+  var dup = null;
+  if (!S.dup) {
+    dup = S.res.filter(function(r){ return r.status !== 'ملغي' && (String(r.client||'').trim() === String(f.client).trim() || (f.phone && String(r.phone||'').trim() === String(f.phone).trim())); })[0];
+    if (dup) { S.dup = {client: dup.client, what: dup.phone ? dup.phone : ''}; render(); return; }
+  }
+  var btn = form.querySelector('button'); btn.disabled = true; btn.textContent = 'بيحفظ…';
+  var row = {
+    res_date: f.res_date, consultant_id: S.profile.id, client: f.client,
+    phone: f.phone || null, project: f.project || null, unit_type: f.unit_type || null,
+    area: area > 0 ? area : null, price: price, deposit: dep > 0 ? dep : null,
+    status: 'محجوز', note: f.note || null
+  };
+  var r = await sb.from('reservations').insert(row);
+  if (r.error) { S.flash = 'مش حفظ: ' + r.error.message; S.dup = null; btn.disabled=false; render(); return; }
+  S.dup = null; S.resForm = false; S.flash = 'اتحفظ الحجز ✓';
+  await loadData(); S.tab = 'res'; render();
 }
 function salesView(){
   var rows = S.sales.map(function(s){
@@ -192,6 +238,14 @@ function bind(){
     };
     pl.addEventListener('input', upd); upd();
     sf.addEventListener('submit', function(ev){ ev.preventDefault(); saveSale(sf); });
+  }
+  var bn = document.getElementById('btn-new-res');
+  if (bn) bn.addEventListener('click', function(){ S.resForm = true; S.dup = null; render(); });
+  var rf = document.getElementById('f-new-res');
+  if (rf) {
+    rf.addEventListener('submit', function(ev){ ev.preventDefault(); saveRes(rf); });
+    var cr = document.getElementById('btn-cancel-res');
+    if (cr) cr.addEventListener('click', function(){ S.resForm = false; S.dup = null; render(); });
   }
   Array.prototype.forEach.call(document.querySelectorAll('nav button'), function(b){
     b.addEventListener('click', function(){ S.tab = b.getAttribute('data-tab'); render(); });
