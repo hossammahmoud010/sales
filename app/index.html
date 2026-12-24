@@ -310,6 +310,9 @@ function bind(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-acc-toggle]'), function(b){
     b.addEventListener('click', function(){ b.disabled=true; toggleAccount(b.getAttribute('data-acc-toggle'), b.getAttribute('data-active')==='1'); });
   });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-acc-email]'), function(b){
+    b.addEventListener('click', function(){ changeEmail(b.getAttribute('data-acc-email'), b.getAttribute('data-name'), b.getAttribute('data-email')); });
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-acc-pw]'), function(b){
     b.addEventListener('click', function(){ resetPw(b.getAttribute('data-acc-pw'), b.getAttribute('data-name')); });
   });
@@ -429,6 +432,7 @@ function accountsView(){
       '<div class="pill">'+(ROLE_AR[p.role]||p.role)+'</div></div>' +
       '<div class="small" style="margin:4px 0 8px">'+esc(p.email||'—')+' · '+esc(teamName(p.team_id))+'</div>' +
       '<div class="row"><button class="mini" data-acc-pw="'+p.id+'" data-name="'+esc(p.full_name)+'">كلمة سر جديدة</button>' +
+      (mine ? '' : '<button class="mini" data-acc-email="'+p.id+'" data-name="'+esc(p.full_name)+'" data-email="'+esc(p.email||'')+'">تغيير الإيميل</button>') +
       (mine ? '<span class="small">حسابك</span>' :
         '<button class="mini '+(p.active?'warn':'ok')+'" data-acc-toggle="'+p.id+'" data-active="'+(p.active?'1':'0')+'">'+(p.active?'إيقاف الحساب':'تفعيل الحساب')+'</button>') +
       '</div></div>';
@@ -459,6 +463,15 @@ async function resetPw(id, name){
   var r = await sb.rpc('admin_reset_password', {p_profile_id:id, p_password:np});
   if (r.error) { S.err = r.error.message; render(); return; }
   S.err = null; S.flash = 'تم تغيير كلمة السر'; render();
+}
+
+async function changeEmail(id, name, current){
+  var ne = window.prompt('الإيميل الجديد لـ ' + name, current || '');
+  if (!ne || !ne.trim() || ne.trim().toLowerCase() === (current || '').trim().toLowerCase()) return;
+  var r = await sb.rpc('admin_change_email', {p_profile_id:id, p_email:ne.trim()});
+  if (r.error) { S.err = r.error.message; render(); return; }
+  S.err = null; S.flash = 'تم تغيير الإيميل لـ ' + ne.trim();
+  await loadAccounts(); render();
 }
 
 async function loadAudit(){
