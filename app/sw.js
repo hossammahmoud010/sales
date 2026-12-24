@@ -1,4 +1,4 @@
-const CACHE = 'mansour-v7';
+const CACHE = 'mansour-v8';
 const SHELL = ['./', './index.html', './config.js', './manifest.json'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
