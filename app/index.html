@@ -42,6 +42,7 @@
   .pill{font-size:12px;background:#e7f3f1;color:var(--accent2);border-radius:999px;padding:3px 9px;font-weight:700}
   .pill.warn{background:#fef3c7;color:#92400e}
   .pill.ok{background:#e0f2fe;color:#075985}
+  .dayhead{background:#0f766e;color:#fff;font-weight:800;font-size:13px;border-radius:10px;padding:6px 10px;margin:14px 0 4px}
   .empty{text-align:center;color:var(--muted);font-size:14px;padding:18px 0}
   .err{background:#fee2e2;color:#991b1b;border-radius:12px;padding:12px;font-size:14px;margin-bottom:12px}
   nav{position:fixed;inset-inline:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
@@ -210,12 +211,53 @@ function salesView(){
   }).join('');
   return '<div class="card"><h3 style="margin:0 0 10px">مبيعاتي</h3>'+(rows||'<div class="empty">مفيش مبيعات الشهر ده</div>')+'</div>';
 }
+function todayIso(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function nowHM(){ var d=new Date(); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+function hm(t){ return t ? String(t).slice(0,5) : '—'; }
+
 function attView(){
-  var rows = S.att.map(function(a){
-    return '<div class="item"><div class="row"><div class="who">'+d2(a.day)+'</div><div class="small">'+esc(a.status)+'</div></div>' +
-      '<div class="row small"><span>'+(a.time_in||'—')+'</span><span>'+(a.time_out||'—')+'</span></div></div>';
-  }).join('');
-  return '<div class="card"><h3 style="margin:0 0 10px">حضوري — '+monthLabel(S.month)+'</h3>'+(rows||'<div class="empty">مفيش سجلات الشهر ده</div>')+'</div>';
+  var day = todayIso();
+  var t = S.att.filter(function(a){ return a.day === day; })[0];
+  var today;
+  if (!t) {
+    today = '<div class="card hero"><div class="lbl">النهاردة ' + d2(day) + '</div><div class="big">مسجلتش حضور</div>' +
+      '<div class="sub">اضغط تحت أول ما توصل</div></div>' +
+      '<div class="card"><button class="btn" id="btn-att-in" style="margin:0">سجّل حضور</button>' +
+      '<button class="btn" id="btn-att-leave" style="background:#e5e7eb;color:#12211f;margin-top:8px">اجازة النهاردة</button></div>';
+  } else if (!t.time_out) {
+    today = '<div class="card hero"><div class="lbl">النهاردة ' + d2(day) + '</div><div class="big">دخلت ' + hm(t.time_in) + '</div>' +
+      '<div class="sub">' + esc(t.status||'حضور') + '</div></div>' +
+      '<div class="card"><button class="btn" id="btn-att-out" style="margin:0">سجّل انصراف</button></div>';
+  } else {
+    today = '<div class="card hero"><div class="lbl">النهاردة ' + d2(day) + '</div><div class="big">' + hm(t.time_in) + ' → ' + hm(t.time_out) + '</div>' +
+      '<div class="sub">' + esc(t.status||'حضور') + ' — يومك خلص</div></div>';
+  }
+  var rows = '';
+  var lastDay = null;
+  S.att.forEach(function(a){
+    if (a.day !== lastDay) {
+      rows += '<div class="dayhead">' + d2(a.day) + '</div>';
+      lastDay = a.day;
+    }
+    var st = a.status==='حضور' ? '<span class="pill ok">حضور</span>' : (a.status==='اجازة' ? '<span class="pill warn">اجازة</span>' : '<span class="pill">'+esc(a.status||'')+'</span>');
+    rows += '<div class="item"><div class="row"><div class="who">' + hm(a.time_in) + ' → ' + hm(a.time_out) + '</div>' + st + '</div>' +
+      (a.note?'<div class="small">'+esc(a.note)+'</div>':'') + '</div>';
+  });
+  return today + '<div class="card"><h3 style="margin:0 0 6px">حضوري — ' + monthLabel(S.month) + '</h3>' + (rows||'<div class="empty">مفيش سجلات الشهر ده</div>') + '</div>';
+}
+
+async function saveAtt(kind){
+  var day = todayIso();
+  var t = S.att.filter(function(a){ return a.day === day; })[0];
+  var r;
+  if (!t) {
+    r = await sb.from('attendance').insert({ day: day, consultant_id: S.profile.id, time_in: kind==='in' ? nowHM() : null, status: kind==='leave' ? 'اجازة' : 'حضور' });
+  } else if (kind === 'out') {
+    r = await sb.from('attendance').update({ time_out: nowHM() }).eq('id', t.id);
+  } else { return; }
+  if (r.error) { S.flash = 'مش حفظ: ' + r.error.message; render(); return; }
+  S.flash = kind==='out' ? 'اتسجل الانصراف ✓' : (kind==='leave' ? 'اتسجلت اجازة ✓' : 'اتسجل الحضور ✓');
+  await loadData(); S.tab = 'att'; render();
 }
 
 function bind(){
@@ -240,6 +282,9 @@ function bind(){
     pl.addEventListener('input', upd); upd();
     sf.addEventListener('submit', function(ev){ ev.preventDefault(); saveSale(sf); });
   }
+  var ai = document.getElementById('btn-att-in'); if (ai) ai.addEventListener('click', function(){ ai.disabled=true; saveAtt('in'); });
+  var ao = document.getElementById('btn-att-out'); if (ao) ao.addEventListener('click', function(){ ao.disabled=true; saveAtt('out'); });
+  var al = document.getElementById('btn-att-leave'); if (al) al.addEventListener('click', function(){ al.disabled=true; saveAtt('leave'); });
   var bn = document.getElementById('btn-new-res');
   if (bn) bn.addEventListener('click', function(){ S.resForm = true; S.dup = null; S.resDraft = null; render(); });
   var rf = document.getElementById('f-new-res');
