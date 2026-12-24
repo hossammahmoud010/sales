@@ -71,10 +71,12 @@ function render(){
   var flashHtml = S.flash ? '<div class="card" style="background:#e7f3f1;border-color:#bfe3df;color:#0b5d56;font-weight:700">'+esc(S.flash)+'</div>' : '';
   if (!ME) { nav.style.display='none'; el.innerHTML = loginView(); bind(); return; }
   nav.style.display='flex';
-  nav.innerHTML = [['home','الرئيسية','⌂'],['new','بيعة','＋'],['res','حجوزات','🔖'],['sales','مبيعات','▤'],['att','حضور','⏱']].map(function(t){
+  var tabs = [['home','الرئيسية','⌂'],['new','بيعة','＋'],['res','حجوزات','🔖'],['sales','مبيعات','▤'],['att','حضور','⏱']];
+  if (S.isMgr) tabs.push(['team','الفريق','👥']);
+  nav.innerHTML = tabs.map(function(t){
     return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'"><span class="ico">'+t[2]+'</span>'+t[1]+'</button>';
   }).join('');
-  var body = S.tab==='home'?homeView():S.tab==='new'?saleFormView():S.tab==='res'?resView():S.tab==='sales'?salesView():attView();
+  var body = S.tab==='home'?homeView():S.tab==='new'?saleFormView():S.tab==='res'?resView():S.tab==='sales'?salesView():S.tab==='team'?teamView():attView();
   el.innerHTML = flashHtml + '<div class="top"><div class="brand">'+(S.profile?esc(S.profile.full_name):'')+'</div><div class="small">'+monthLabel(S.month)+'</div></div>' + body;
   S.flash = null;
   bind();
@@ -309,7 +311,9 @@ async function boot(){
   S.profile = p.data;
   var rt = await sb.from('commission_rates').select('percent').eq('consultant_id', S.profile.id).order('from_price',{ascending:false}).limit(1);
   S.rate = (rt.data && rt.data[0]) ? Number(rt.data[0].percent) : 0;
+  S.isMgr = (S.profile.role === 'leader' || S.profile.role === 'admin');
   await loadData();
+  if (S.isMgr) await loadTeam();
   render();
 }
 
@@ -322,6 +326,34 @@ async function loadData(){
   S.sales = sales.data || []; S.res = res.data || []; S.att = att.data || [];
   var tg = await sb.from('targets').select('amount').eq('consultant_id', S.profile.id).eq('month', start).maybeSingle();
   S.profile.target_amount = tg.data ? tg.data.amount : null;
+}
+
+async function loadTeam(){
+  var start = S.month+'-01', end = S.month+'-31';
+  var p = await sb.from('profiles').select('id,full_name,role,team_id,active').eq('active', true);
+  var sa = await sb.from('sales').select('consultant_id,price,commission_amount,sale_date').gte('sale_date', start).lte('sale_date', end);
+  var re = await sb.from('reservations').select('consultant_id,price,status,res_date');
+  var at = await sb.from('attendance').select('consultant_id,day,status').gte('day', start).lte('day', end);
+  S.team = { profiles: p.data||[], sales: sa.data||[], res: re.data||[], att: at.data||[] };
+}
+
+function teamView(){
+  if (!S.team) return '<div class="card"><div class="empty">بيحمّل…</div></div>';
+  var t = S.team, by = {};
+  t.profiles.forEach(function(p){ by[p.id] = {p:p, n:0, sum:0, comm:0, res:0, resOpen:0, dep:0, days:0}; });
+  t.sales.forEach(function(x){ var b=by[x.consultant_id]; if(!b) return; b.n++; b.sum += Number(x.price)||0; b.comm += Number(x.commission_amount)||0; });
+  t.res.forEach(function(x){ var b=by[x.consultant_id]; if(!b) return; b.res++; if (x.status==='محجوز') b.resOpen++; b.dep += Number(x.deposit)||0; });
+  t.att.forEach(function(x){ var b=by[x.consultant_id]; if(!b) return; if (x.status==='حاضر') b.days++; });
+  var list = Object.keys(by).map(function(k){return by[k];}).sort(function(a,b){ return b.sum - a.sum; });
+  var tot = list.reduce(function(a,b){ return {n:a.n+b.n, sum:a.sum+b.sum, comm:a.comm+b.comm, res:a.res+b.res}; }, {n:0,sum:0,comm:0,res:0});
+  var head = '<div class="card hero"><div class="lbl">' + (S.profile.role==='admin'?'كل الفريق':'فريقي') + ' — ' + monthLabel(S.month) + '</div>' +
+    '<div class="big">' + fmt(tot.sum) + '</div><div class="sub">' + tot.n + ' بيعة · عمولات ' + fmt(tot.comm) + ' · ' + tot.res + ' حجز</div></div>';
+  var rows = list.map(function(b){
+    return '<div class="item"><div class="row"><div class="who">' + esc(b.p.full_name) + (b.p.active?'':' <span class="pill warn">مقفول</span>') + '</div>' +
+      '<div class="num">' + fmt(b.sum) + '</div></div>' +
+      '<div class="row small"><span>' + b.n + ' بيعة</span><span>عمولة ' + fmt(b.comm) + '</span><span>' + b.res + ' حجز (' + b.resOpen + ' مفتوح)</span><span>' + b.days + ' يوم حضور</span></div></div>';
+  }).join('');
+  return head + '<div class="card"><h3 style="margin:0 0 10px">الفريق</h3>' + (rows || '<div class="empty">مفيش بيانات</div>') + '</div>';
 }
 
 (async function(){
