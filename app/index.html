@@ -158,16 +158,43 @@ async function saveSale(form){
 
 function resView(){
   if (S.resForm) return resFormView();
-  var rows = S.res.map(function(r){
-    var st = r.status==='محجوز'?'<span class="pill">محجوز</span>':(r.status==='تم البيع'?'<span class="pill ok">تم البيع</span>':'<span class="pill warn">ملغي</span>');
+  var role = S.profile.role;
+  var canSwitch = (role === 'leader' || role === 'director' || role === 'admin');
+  var scope = (canSwitch && S.resScope === 'all') ? 'all' : 'mine';
+  var names = {}, list = S.res || [];
+  if (canSwitch) {
+    ((S.team && S.team.profiles) || []).forEach(function(p){ names[p.id] = p.full_name; });
+    if (scope === 'all') {
+      var full = (S.team && S.team.resFull) || [];
+      if (role === 'leader') {
+        var teamIds = {};
+        ((S.team && S.team.profiles) || []).forEach(function(p){ if (p.team_id && p.team_id === S.profile.team_id) teamIds[p.id] = 1; });
+        list = full.filter(function(r){ return teamIds[r.consultant_id]; });
+      } else {
+        list = full;
+      }
+    }
+  }
+  list = list.slice().sort(function(a,b){ return String(b.res_date||'').localeCompare(String(a.res_date||'')); });
+  var rows = list.map(function(r){
+    var st = r.status==='محجوز'?'<span class="pill">محجوز</span>':(r.status==='تم البيع'?'<span class="pill ok">اتحوّل لبيعة</span>':'<span class="pill warn">ملغي</span>');
+    var who = (scope==='all' && names[r.consultant_id]) ? '<div class="small">عمله: '+esc(names[r.consultant_id])+'</div>' : '';
     return '<div class="item"><div class="row"><div class="who">'+esc(r.client)+' '+st+'</div><div class="num">'+(Number(r.price)>0?fmt(r.price):'—')+'</div></div>' +
       '<div class="row small"><span>'+d2(r.res_date)+'</span><span>'+esc(r.project||'')+' · '+esc(r.unit_type||'')+(Number(r.area)>0?' · '+fmt(r.area)+' م²':'')+'</span></div>' +
       (r.phone?'<div class="small">'+esc(r.phone)+'</div>':'') +
       (Number(r.deposit)>0?'<div class="small">مقدم '+fmt(r.deposit)+'</div>':'') +
+      who +
       (r.note?'<div class="small">'+esc(r.note)+'</div>':'') + '</div>';
   }).join('');
-  return '<div class="card"><button class="btn" id="btn-new-res" style="margin:0 0 12px">＋ حجز جديد</button>' +
-    '<h3 style="margin:0 0 10px">حجوزاتي</h3>'+(rows||'<div class="empty">مفيش حجوزات</div>')+'</div>';
+  var toggle = '';
+  if (canSwitch) {
+    var lblAll = (role === 'leader') ? 'حجوزات فريقي' : 'كل الحجوزات';
+    toggle = '<div class="seg"><button data-res-scope="mine" class="' + (scope==='mine'?'on':'') + '">حجوزاتي</button>' +
+      '<button data-res-scope="all" class="' + (scope==='all'?'on':'') + '">' + lblAll + '</button></div>';
+  }
+  var title = scope==='all' ? ((role==='leader') ? 'حجوزات فريقي' : 'كل الحجوزات') : 'حجوزاتي';
+  return toggle + '<div class="card"><button class="btn" id="btn-new-res" style="margin:0 0 12px">＋ حجز جديد</button>' +
+    '<h3 style="margin:0 0 10px">' + title + '</h3>' + (rows || '<div class="empty">مفيش حجوزات</div>') + '</div>';
 }
 
 function resFormView(){
@@ -316,6 +343,9 @@ function bind(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-acc-pw]'), function(b){
     b.addEventListener('click', function(){ resetPw(b.getAttribute('data-acc-pw'), b.getAttribute('data-name')); });
   });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-res-scope]'), function(b){
+    b.addEventListener('click', function(){ S.resScope = b.getAttribute('data-res-scope'); render(); });
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-scope]'), function(b){
     b.addEventListener('click', function(){ S.teamScope = b.getAttribute('data-scope'); render(); });
   });
@@ -359,8 +389,9 @@ async function loadTeam(){
   var p = await sb.from('profiles').select('id,full_name,role,team_id,active').eq('active', true);
   var sa = await sb.from('sales').select('consultant_id,price,commission_amount,sale_date').gte('sale_date', start).lte('sale_date', end);
   var re = await sb.from('reservations').select('consultant_id,price,status,res_date');
+  var rf = await sb.from('reservations').select('*').order('res_date',{ascending:false});
   var at = await sb.from('attendance').select('consultant_id,day,status').gte('day', start).lte('day', end);
-  S.team = { profiles: p.data||[], sales: sa.data||[], res: re.data||[], att: at.data||[] };
+  S.team = { profiles: p.data||[], sales: sa.data||[], res: re.data||[], att: at.data||[], resFull: rf.data||[] };
 }
 
 function teamView(){
