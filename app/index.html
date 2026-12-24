@@ -226,11 +226,11 @@ function attView(){
       '<button class="btn" id="btn-att-leave" style="background:#e5e7eb;color:#12211f;margin-top:8px">اجازة النهاردة</button></div>';
   } else if (!t.time_out) {
     today = '<div class="card hero"><div class="lbl">النهاردة ' + d2(day) + '</div><div class="big">دخلت ' + hm(t.time_in) + '</div>' +
-      '<div class="sub">' + esc(t.status||'حضور') + '</div></div>' +
+      '<div class="sub">' + esc(t.status||'حاضر') + '</div></div>' +
       '<div class="card"><button class="btn" id="btn-att-out" style="margin:0">سجّل انصراف</button></div>';
   } else {
     today = '<div class="card hero"><div class="lbl">النهاردة ' + d2(day) + '</div><div class="big">' + hm(t.time_in) + ' → ' + hm(t.time_out) + '</div>' +
-      '<div class="sub">' + esc(t.status||'حضور') + ' — يومك خلص</div></div>';
+      '<div class="sub">' + esc(t.status||'حاضر') + ' — يومك خلص</div></div>';
   }
   var rows = '';
   var lastDay = null;
@@ -239,7 +239,7 @@ function attView(){
       rows += '<div class="dayhead">' + d2(a.day) + '</div>';
       lastDay = a.day;
     }
-    var st = a.status==='حضور' ? '<span class="pill ok">حضور</span>' : (a.status==='اجازة' ? '<span class="pill warn">اجازة</span>' : '<span class="pill">'+esc(a.status||'')+'</span>');
+    var st = (a.status==='حاضر'||a.status==='حضور') ? '<span class="pill ok">حاضر</span>' : (a.status==='اجازة' ? '<span class="pill warn">اجازة</span>' : '<span class="pill">'+esc(a.status||'')+'</span>');
     rows += '<div class="item"><div class="row"><div class="who">' + hm(a.time_in) + ' → ' + hm(a.time_out) + '</div>' + st + '</div>' +
       (a.note?'<div class="small">'+esc(a.note)+'</div>':'') + '</div>';
   });
@@ -251,7 +251,7 @@ async function saveAtt(kind){
   var t = S.att.filter(function(a){ return a.day === day; })[0];
   var r;
   if (!t) {
-    r = await sb.from('attendance').insert({ day: day, consultant_id: S.profile.id, time_in: kind==='in' ? nowHM() : null, status: kind==='leave' ? 'اجازة' : 'حضور' });
+    r = await sb.from('attendance').insert({ day: day, consultant_id: S.profile.id, time_in: kind==='in' ? nowHM() : null, status: kind==='leave' ? 'اجازة' : 'حاضر' });
   } else if (kind === 'out') {
     r = await sb.from('attendance').update({ time_out: nowHM() }).eq('id', t.id);
   } else { return; }
